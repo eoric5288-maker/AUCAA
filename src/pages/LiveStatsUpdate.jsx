@@ -4,14 +4,15 @@ import { useAuth } from '../context/AuthContext'
 import { useSocket } from '../hooks/useSocket'
 
 // ── Stat Button Component ────────────────────────────────
-function StatButton({ label, onClick, variant = 'default', size = 'small' }) {
+function StatButton({ label, onClick, variant = 'default', size = 'small', disabled = false }) {
   const baseStyle = {
     padding: variant === 'large' ? '10px 14px' : '6px 10px',
     fontSize: variant === 'large' ? '13px' : '11px',
     fontWeight: 700,
     border: 'none',
     borderRadius: 6,
-    cursor: 'pointer',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.55 : 1,
     transition: 'all 0.2s',
     minWidth: variant === 'large' ? 50 : 40,
   }
@@ -49,6 +50,7 @@ function StatButton({ label, onClick, variant = 'default', size = 'small' }) {
         background: style.bg,
         color: style.color,
       }}
+      disabled={disabled}
       onMouseEnter={(e) => (e.target.style.background = style.hover)}
       onMouseLeave={(e) => (e.target.style.background = style.bg)}
       title={label}
@@ -61,82 +63,93 @@ function StatButton({ label, onClick, variant = 'default', size = 'small' }) {
 // ── Player Table Row ──
 function PlayerRow({ player, teamType, gameId, onStatsUpdate }) {
   const [localStats, setLocalStats] = useState({
+    played: player.stats?.played || 0,
     points: player.stats?.points || 0,
+    field_goals_made: player.stats?.field_goals_made || 0,
+    field_goals_attempted: player.stats?.field_goals_attempted || 0,
+    three_pointers_made: player.stats?.three_pointers_made || 0,
+    three_pointers_attempted: player.stats?.three_pointers_attempted || 0,
+    free_throws_made: player.stats?.free_throws_made || 0,
+    free_throws_attempted: player.stats?.free_throws_attempted || 0,
+    offensive_rebounds: player.stats?.offensive_rebounds || 0,
+    defensive_rebounds: player.stats?.defensive_rebounds || 0,
     rebounds: player.stats?.rebounds || 0,
     assists: player.stats?.assists || 0,
     steals: player.stats?.steals || 0,
     blocks: player.stats?.blocks || 0,
     fouls: player.stats?.fouls || 0,
+    turnovers: player.stats?.turnovers || 0,
   })
   const [loading, setLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
 
-  const updateStat = async (statName, value) => {
+  const recordEvent = async (action, stat) => {
     setLoading(true)
-    const newStats = { ...localStats, [statName]: value }
-    setLocalStats(newStats)
-
+    setErrorMessage('')
     try {
-      await axios.post('/api/admin/player-stats', {
+      const { data } = await axios.post('/api/admin/player-stats/event', {
         game_id: gameId,
         player_id: player.player_id,
-        [statName]: value,
+        action,
+        stat,
       })
-      onStatsUpdate(player.player_id, statName, value)
+      setLocalStats((current) => ({ ...current, ...data.stats }))
+      onStatsUpdate(player.player_id, data.stats)
     } catch (err) {
       console.error('Failed to update stat:', err)
+      setErrorMessage(err.response?.data?.message || 'Failed to record this stat.')
+    } finally {
       setLoading(false)
     }
   }
 
-  const increment = (statName) => {
-    const newValue = (localStats[statName] || 0) + 1
-    updateStat(statName, newValue)
-  }
-
-  const decrement = (statName) => {
-    const newValue = Math.max(0, (localStats[statName] || 0) - 1)
-    updateStat(statName, newValue)
-  }
-
-  const quickAdd = (statName, amount) => {
-    const newValue = (localStats[statName] || 0) + amount
-    updateStat(statName, newValue)
-  }
-
-  const controlStyle = { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }
-  const valueStyle = { minWidth: 28, textAlign: 'center', fontWeight: 800, color: 'var(--text)' }
-  const statControl = (label, statName, variant = 'success') => (
-    <div style={controlStyle}>
-      <StatButton label="−" onClick={() => decrement(statName)} variant="danger" />
-      <span style={valueStyle}>{localStats[statName]}</span>
-      <StatButton label="+" onClick={() => increment(statName)} variant={variant} />
+  const shotControl = (made, attempted, missedAction, madeAction) => (
+    <div style={{ display: 'grid', gap: 5, justifyItems: 'center' }}>
+      <strong>{made}/{attempted}</strong>
+      <div style={{ display: 'flex', gap: 4 }}>
+        <StatButton label="Miss" onClick={() => recordEvent(missedAction)} variant="warning" disabled={loading} />
+        <StatButton label="Made" onClick={() => recordEvent(madeAction)} variant="success" disabled={loading} />
+      </div>
+    </div>
+  )
+  const statControl = (statName, variant = 'default') => (
+    <div style={{ display: 'grid', gap: 4, justifyItems: 'center' }}>
+      <strong>{localStats[statName]}</strong>
+      <StatButton label="+1" onClick={() => recordEvent('stat_increment', statName)} variant={variant} disabled={loading} />
     </div>
   )
 
   return (
     <tr style={{ borderBottom: '1px solid var(--border)', opacity: loading ? 0.65 : 1 }}>
-      <td style={{ padding: '9px 12px', borderLeft: `4px solid ${teamType === 'home' ? '#60a5fa' : '#f97316'}`, minWidth: 190 }}>
-        <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
-          #{player.jersey_number || '?'} {player.name}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-          {player.position || 'N/A'}
-        </div>
+      <td style={{ padding: '9px 12px', borderLeft: `4px solid ${teamType === 'home' ? '#60a5fa' : '#f97316'}`, minWidth: 170 }}>
+        #{player.jersey_number || '?'} {player.name}
+        {errorMessage && <div role="alert" style={{ fontSize: 10, color: '#ef4444', marginTop: 4 }}>{errorMessage}</div>}
       </td>
-      <td style={{ padding: '9px 8px', minWidth: 150 }}>
-        <div style={controlStyle}>
-        <StatButton label="−" onClick={() => decrement('points')} variant="danger" size="small" />
-        <StatButton label="+1" onClick={() => quickAdd('points', 1)} variant="default" size="large" />
-        <StatButton label="+2" onClick={() => quickAdd('points', 2)} variant="default" size="large" />
-        <StatButton label="+3" onClick={() => quickAdd('points', 3)} variant="default" size="large" />
-        <span style={{ ...valueStyle, color: '#f97316' }}>{localStats.points}</span>
-        </div>
+      <td style={{ textAlign: 'center' }}>
+        <StatButton
+          label={localStats.played ? 'Played' : 'Mark Played'}
+          onClick={() => recordEvent('player_appeared')}
+          variant={localStats.played ? 'success' : 'default'}
+          disabled={loading || Boolean(localStats.played)}
+        />
       </td>
-      <td style={{ padding: '9px 8px' }}>{statControl('REB', 'rebounds')}</td>
-      <td style={{ padding: '9px 8px' }}>{statControl('AST', 'assists')}</td>
-      <td style={{ padding: '9px 8px' }}>{statControl('STL', 'steals')}</td>
-      <td style={{ padding: '9px 8px' }}>{statControl('BLK', 'blocks')}</td>
-      <td style={{ padding: '9px 8px' }}>{statControl('FOUL', 'fouls', 'warning')}</td>
+      <td style={{ textAlign: 'center', fontWeight: 800, color: '#f97316' }}>{localStats.points}</td>
+      <td style={{ textAlign: 'center' }}>{shotControl(
+        Math.max(0, localStats.field_goals_made - localStats.three_pointers_made),
+        Math.max(0, localStats.field_goals_attempted - localStats.three_pointers_attempted),
+        'two_point_missed',
+        'two_point_made'
+      )}</td>
+      <td style={{ textAlign: 'center' }}>{shotControl(localStats.three_pointers_made, localStats.three_pointers_attempted, 'three_point_missed', 'three_point_made')}</td>
+      <td style={{ textAlign: 'center' }}>{shotControl(localStats.free_throws_made, localStats.free_throws_attempted, 'free_throw_missed', 'free_throw_made')}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('offensive_rebounds', 'success')}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('defensive_rebounds', 'success')}</td>
+      <td style={{ textAlign: 'center', fontWeight: 700 }}>{localStats.rebounds}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('assists', 'success')}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('turnovers', 'warning')}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('steals')}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('blocks')}</td>
+      <td style={{ textAlign: 'center' }}>{statControl('fouls', 'warning')}</td>
     </tr>
   )
 }
@@ -187,12 +200,22 @@ export default function LiveStatsUpdate() {
       const statsMap = {}
       statsRes.data.forEach((stat) => {
         statsMap[stat.player_id] = {
+          played: stat.played,
           points: stat.points,
+          field_goals_made: stat.field_goals_made,
+          field_goals_attempted: stat.field_goals_attempted,
+          three_pointers_made: stat.three_pointers_made,
+          three_pointers_attempted: stat.three_pointers_attempted,
+          free_throws_made: stat.free_throws_made,
+          free_throws_attempted: stat.free_throws_attempted,
+          offensive_rebounds: stat.offensive_rebounds,
+          defensive_rebounds: stat.defensive_rebounds,
           rebounds: stat.rebounds,
           assists: stat.assists,
           steals: stat.steals,
           blocks: stat.blocks,
           fouls: stat.fouls,
+          turnovers: stat.turnovers,
         }
       })
 
@@ -202,12 +225,22 @@ export default function LiveStatsUpdate() {
         .map((p) => ({
           ...p,
           stats: statsMap[p.player_id] || {
+            played: 0,
             points: 0,
+            field_goals_made: 0,
+            field_goals_attempted: 0,
+            three_pointers_made: 0,
+            three_pointers_attempted: 0,
+            free_throws_made: 0,
+            free_throws_attempted: 0,
+            offensive_rebounds: 0,
+            defensive_rebounds: 0,
             rebounds: 0,
             assists: 0,
             steals: 0,
             blocks: 0,
             fouls: 0,
+            turnovers: 0,
           },
         }))
 
@@ -216,12 +249,22 @@ export default function LiveStatsUpdate() {
         .map((p) => ({
           ...p,
           stats: statsMap[p.player_id] || {
+            played: 0,
             points: 0,
+            field_goals_made: 0,
+            field_goals_attempted: 0,
+            three_pointers_made: 0,
+            three_pointers_attempted: 0,
+            free_throws_made: 0,
+            free_throws_attempted: 0,
+            offensive_rebounds: 0,
+            defensive_rebounds: 0,
             rebounds: 0,
             assists: 0,
             steals: 0,
             blocks: 0,
             fouls: 0,
+            turnovers: 0,
           },
         }))
 
@@ -237,7 +280,7 @@ export default function LiveStatsUpdate() {
     if (!socket) return
 
     const handlePlayerStatsUpdated = (data) => {
-      if (data.game_id !== selectedGameId) return
+      if (Number(data.game_id) !== Number(selectedGameId)) return
 
       // Update local state
       setHomePlayers((prev) =>
@@ -298,8 +341,15 @@ export default function LiveStatsUpdate() {
     await loadPlayersForGame(gameId)
   }
 
-  const handleStatsUpdate = (playerId, statName, value) => {
-    setMessage(`${statName} updated!`)
+  const handleStatsUpdate = (playerId, updatedStats) => {
+    const updatePlayer = (players) => players.map((player) =>
+      Number(player.player_id) === Number(playerId)
+        ? { ...player, stats: { ...player.stats, ...updatedStats } }
+        : player
+    )
+    setHomePlayers(updatePlayer)
+    setAwayPlayers(updatePlayer)
+    setMessage('Player stats updated.')
     setTimeout(() => setMessage(''), 2000)
   }
 
@@ -435,15 +485,16 @@ export default function LiveStatsUpdate() {
               >
                 {selectedGame?.home_team_name}
               </div>
-              <div style={{ minWidth: 900, padding: 12 }}>
+              <div style={{ minWidth: 1450, padding: 12 }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                   <thead><tr style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase' }}>
-                    <th style={{ width: 220, padding: '8px 12px', textAlign: 'left' }}>Player</th>
-                    <th style={{ width: 190 }}>Points</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>Foul</th>
+                    <th style={{ width: 190, padding: '8px 12px', textAlign: 'left' }}>Player</th>
+                    <th>GP</th><th>PTS</th><th>2PT</th><th>3PT</th><th>FT</th><th>OREB</th><th>DREB</th>
+                    <th>REB</th><th>AST</th><th>TOV</th><th>STL</th><th>BLK</th><th>PF</th>
                   </tr></thead>
                   <tbody>
                 {homePlayers.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 20, color: 'var(--text-muted)', textAlign: 'center' }}>No players assigned</td></tr>
+                  <tr><td colSpan={14} style={{ padding: 20, color: 'var(--text-muted)', textAlign: 'center' }}>No players assigned</td></tr>
                 ) : (
                   homePlayers.map((player) => (
                     <PlayerRow
@@ -474,15 +525,16 @@ export default function LiveStatsUpdate() {
               >
                 {selectedGame?.away_team_name}
               </div>
-              <div style={{ minWidth: 900, padding: 12 }}>
+              <div style={{ minWidth: 1450, padding: 12 }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                   <thead><tr style={{ color: 'var(--text-muted)', fontSize: 10, textTransform: 'uppercase' }}>
-                    <th style={{ width: 220, padding: '8px 12px', textAlign: 'left' }}>Player</th>
-                    <th style={{ width: 190 }}>Points</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>Foul</th>
+                    <th style={{ width: 190, padding: '8px 12px', textAlign: 'left' }}>Player</th>
+                    <th>GP</th><th>PTS</th><th>2PT</th><th>3PT</th><th>FT</th><th>OREB</th><th>DREB</th>
+                    <th>REB</th><th>AST</th><th>TOV</th><th>STL</th><th>BLK</th><th>PF</th>
                   </tr></thead>
                   <tbody>
                 {awayPlayers.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 20, color: 'var(--text-muted)', textAlign: 'center' }}>No players assigned</td></tr>
+                  <tr><td colSpan={14} style={{ padding: 20, color: 'var(--text-muted)', textAlign: 'center' }}>No players assigned</td></tr>
                 ) : (
                   awayPlayers.map((player) => (
                     <PlayerRow

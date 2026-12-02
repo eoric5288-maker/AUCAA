@@ -3,6 +3,7 @@ const multer = require('multer')
 const path = require('path')
 const fs = require('fs')
 const db = require('../config/db')
+const singleFileUpload = require('../middleware/singleFileUpload')
 // Import adminOnly middleware
 const { authMiddleware, adminOnly } = require('../middleware/auth')
 
@@ -32,7 +33,9 @@ const fileFilter = (req, file, cb) => {
   if (mimetype && extname) {
     return cb(null, true)
   } else {
-    cb(new Error('Only image files are allowed (jpeg, jpg, png, webp)'))
+    const error = new Error('Only image files are allowed (jpeg, jpg, png, webp)')
+    error.code = 'INVALID_IMAGE_TYPE'
+    cb(error)
   }
 }
 
@@ -42,8 +45,10 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
 })
 
+const handlePictureUpload = singleFileUpload(upload, 'picture', 'Picture')
+
 // POST /api/uploads/player/:playerId — upload player picture (admin only)
-router.post('/player/:playerId', authMiddleware, adminOnly, upload.single('picture'), async (req, res) => {
+router.post('/player/:playerId', authMiddleware, adminOnly, handlePictureUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ message: 'No file uploaded' })
@@ -89,7 +94,7 @@ router.delete('/player/:playerId', authMiddleware, adminOnly, async (req, res) =
 
     if (player[0].profile_picture) {
       try {
-        fs.unlinkSync(path.join(__dirname, '../', player[0].profile_picture))
+        fs.unlinkSync(path.join(__dirname, '../uploads', player[0].profile_picture))
       } catch (err) {
         console.log('Could not delete file:', err)
       }

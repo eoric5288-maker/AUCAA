@@ -1,6 +1,7 @@
 const router = require('express').Router()
 const db = require('../config/db')
 const { authMiddleware, rolesOnly } = require('../middleware/auth')
+const { getTeamsBelowMinimum, formatRosterMinimumError } = require('../services/teamRosterRules')
 
 // GET /api/leagues — list all leagues with format metadata
 router.get('/', async (req, res) => {
@@ -33,6 +34,9 @@ router.post('/', authMiddleware, rolesOnly('admin'), async (req, res) => {
   if (!name) return res.status(400).json({ message: 'League name is required.' })
   if (format && !validFormats.includes(format)) return res.status(400).json({ message: 'Invalid league format.' })
   if (status && !validStatuses.includes(status)) return res.status(400).json({ message: 'Invalid league status.' })
+  if (status === 'active') {
+    return res.status(400).json({ message: 'Create the league as upcoming, register eligible teams, then activate it.' })
+  }
 
   try {
     const [result] = await db.query(
@@ -77,14 +81,39 @@ router.patch('/:id', authMiddleware, rolesOnly('admin'), async (req, res) => {
   if (!updates.length) return res.status(400).json({ message: 'No fields to update.' })
   params.push(req.params.id)
 
+  let connection
   try {
-    const [result] = await db.query(`UPDATE leagues SET ${updates.join(', ')} WHERE league_id = ?`, params)
-    if (result.affectedRows === 0) return res.status(404).json({ message: 'League not found.' })
-    const [rows] = await db.query('SELECT league_id, name, season, status, format FROM leagues WHERE league_id = ?', [req.params.id])
+    connection = await db.getConnection()
+    await connection.beginTransaction()
+    const [[league]] = await connection.query('SELECT league_id, status FROM leagues WHERE league_id = ? FOR UPDATE', [req.params.id])
+    if (!league) {
+      await connection.rollback()
+      return res.status(404).json({ message: 'League not found.' })
+    }
+
+    if (status === 'active' && league.status !== 'active') {
+      const [[teamCount]] = await connection.query('SELECT COUNT(*) AS count FROM teams WHERE league_id = ?', [req.params.id])
+      if (Number(teamCount.count) === 0) {
+        await connection.rollback()
+        return res.status(409).json({ message: 'Add and register at least one team before activating this league.' })
+      }
+      const understaffedTeams = await getTeamsBelowMinimum(connection, req.params.id)
+      if (understaffedTeams.length) {
+        await connection.rollback()
+        return res.status(409).json({ message: formatRosterMinimumError(understaffedTeams) })
+      }
+    }
+
+    await connection.query(`UPDATE leagues SET ${updates.join(', ')} WHERE league_id = ?`, params)
+    const [rows] = await connection.query('SELECT league_id, name, season, status, format FROM leagues WHERE league_id = ?', [req.params.id])
+    await connection.commit()
     res.json(rows[0])
   } catch (err) {
+    if (connection) await connection.rollback()
     console.error(err)
     res.status(500).json({ message: 'Failed to update league.' })
+  } finally {
+    if (connection) connection.release()
   }
 })
 
@@ -95,6 +124,16 @@ router.delete('/:id', authMiddleware, rolesOnly('admin'), async (req, res) => {
 
   try {
     await conn.beginTransaction()
+
+    const [[league]] = await conn.query('SELECT status FROM leagues WHERE league_id = ? FOR UPDATE', [leagueId])
+    if (!league) {
+      await conn.rollback()
+      return res.status(404).json({ message: 'League not found.' })
+    }
+    if (league.status === 'active') {
+      await conn.rollback()
+      return res.status(409).json({ message: 'An active league cannot be deleted while its teams are participating.' })
+    }
 
     const [teamRows] = await conn.query('SELECT team_id FROM teams WHERE league_id = ?', [leagueId])
     const teamIds = teamRows.map(team => team.team_id)

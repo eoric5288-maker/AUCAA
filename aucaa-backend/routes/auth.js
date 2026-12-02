@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken')
 const db = require('../config/db')
 const { authMiddleware } = require('../middleware/auth')
 const { sendPasswordResetOtp, sendEmailVerification } = require('../config/mailer')
+const { findActiveLeagueForTeams } = require('../services/teamRosterRules')
 
 const RESET_TOKEN_TTL_MINUTES = 30
 const OTP_TTL_MINUTES = 10
@@ -22,6 +23,10 @@ const PASSWORD_RULES = [
 
 function passwordMeetsRequirements(password) {
   return PASSWORD_RULES.every((rule) => rule.test(password))
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ''))
 }
 
 function getDateOfBirthError(dateOfBirth) {
@@ -423,9 +428,8 @@ router.post('/forgot-password', async (req, res) => {
 
   const username = String(rawUsername).trim()
   const email = String(rawEmail).trim().toLowerCase()
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-  if (!emailRegex.test(email)) {
+  if (!isValidEmail(email)) {
     return res.status(400).json({ message: 'Invalid email format.' })
   }
 
@@ -579,8 +583,21 @@ router.post('/reset-password', async (req, res) => {
 
     const hashed = await bcrypt.hash(password, 10)
 
-    await db.query('UPDATE users SET password = ? WHERE id = ?', [hashed, userId])
-    await db.query('UPDATE password_resets SET used = 1, used_at = NOW() WHERE id = ?', [resetEntry.id])
+    const connection = await db.getConnection()
+    try {
+      await connection.beginTransaction()
+      await connection.query('UPDATE users SET password = ? WHERE id = ?', [hashed, userId])
+      await connection.query('UPDATE password_resets SET used = 1, used_at = NOW() WHERE id = ?', [resetEntry.id])
+      await connection.query('DELETE FROM user_sessions WHERE user_id = ?', [userId])
+      await connection.commit()
+    } catch (err) {
+      try { await connection.rollback() } catch (rollbackErr) {
+        console.error('Password reset rollback failed:', rollbackErr)
+      }
+      throw err
+    } finally {
+      connection.release()
+    }
 
     return res.json({ message: 'Your password has been reset successfully.' })
   } catch (err) {
@@ -637,13 +654,34 @@ router.patch('/account/profile', authMiddleware, async (req, res) => {
     const username = String(req.body?.username || '').trim()
 
     if (!email) return res.status(400).json({ message: 'Email is required.' })
+    if (!isValidEmail(email)) return res.status(400).json({ message: 'Invalid email format.' })
     if (!username) return res.status(400).json({ message: 'Username is required.' })
+
+    const [accountRows] = await db.query('SELECT email FROM users WHERE id = ?', [req.user.id])
+    if (!accountRows.length) return res.status(404).json({ message: 'Account not found.' })
+    const emailChanged = String(accountRows[0].email).trim().toLowerCase() !== email
 
     const [emailConflict] = await db.query('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1', [email, req.user.id])
     if (emailConflict.length) return res.status(409).json({ message: 'Email is already used by another account.' })
 
     const [usernameConflict] = await db.query('SELECT id FROM users WHERE username = ? AND id <> ? LIMIT 1', [username, req.user.id])
     if (usernameConflict.length) return res.status(409).json({ message: 'Username is already used by another account.' })
+
+    if (Object.prototype.hasOwnProperty.call(req.body, 'team_id')) {
+      const [[player]] = await db.query(
+        'SELECT team_id FROM players WHERE user_id = ? LIMIT 1',
+        [req.user.id]
+      )
+      const requestedTeamId = req.body.team_id === '' || req.body.team_id === null
+        ? null
+        : Number(req.body.team_id)
+      if (String(player?.team_id || '') !== String(requestedTeamId || '')) {
+        const activeLeague = await findActiveLeagueForTeams(db, [player?.team_id, requestedTeamId])
+        if (activeLeague) {
+          return res.status(409).json({ message: 'Players cannot join, leave, or switch teams while a league is active.' })
+        }
+      }
+    }
 
     await db.query('UPDATE users SET email = ?, username = ? WHERE id = ?', [email, username, req.user.id])
 
@@ -665,8 +703,16 @@ router.patch('/account/profile', authMiddleware, async (req, res) => {
       await db.query(`UPDATE players SET ${fields.join(', ')} WHERE user_id = ?`, values)
     }
 
+    if (emailChanged) await createEmailVerification(req.user.id, email)
+
     const profile = { email, username, ...Object.fromEntries(editablePlayerFields.map((key) => [key, req.body[key] ?? null])) }
-    res.json({ message: 'Profile updated successfully.', profile })
+    res.json({
+      message: emailChanged
+        ? 'Profile updated successfully. Please verify your new email address.'
+        : 'Profile updated successfully.',
+      email_verification_required: emailChanged,
+      profile
+    })
   } catch (err) {
     console.error('Account profile update failed:', err)
     res.status(500).json({ message: 'Failed to update profile information.' })

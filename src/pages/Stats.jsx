@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { useAuth } from '../context/AuthContext'
+import PlayerProfileDialog from '../components/PlayerProfileDialog'
 
 
 const statCategories = [
@@ -37,11 +38,24 @@ function StatCard({ label, value, color }) {
   )
 }
 
-function LeaderCard({ rank, player, statLabel, color }) {
+function LeaderCard({ rank, player, statLabel, color, onClick }) {
   const initials = player.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()
 
   return (
-    <div style={{
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onClick(player)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onClick(player)
+        }
+      }}
+      aria-label={`View ${player.name} profile`}
+      aria-haspopup="dialog"
+      style={{
+      width: '100%',
       display: 'flex',
       alignItems: 'center',
       gap: 14,
@@ -49,8 +63,19 @@ function LeaderCard({ rank, player, statLabel, color }) {
       border: '1px solid var(--border)',
       borderRadius: 12,
       padding: 14,
-      cursor: 'default'
-    }}>
+      cursor: 'pointer',
+      textAlign: 'left',
+      transition: 'background 0.15s, border-color 0.15s'
+    }}
+      onMouseEnter={(event) => {
+        event.currentTarget.style.background = 'var(--bg-hover)'
+        event.currentTarget.style.borderColor = color
+      }}
+      onMouseLeave={(event) => {
+        event.currentTarget.style.background = 'var(--bg-card)'
+        event.currentTarget.style.borderColor = 'var(--border)'
+      }}
+    >
       <div style={{
         width: 30,
         fontSize: 13,
@@ -117,6 +142,12 @@ export default function Stats() {
   const [loading, setLoading] = useState(true)
   const [loadingLeaders, setLoadingLeaders] = useState(true)
   const [error, setError] = useState('')
+  const [selectedPlayer, setSelectedPlayer] = useState(null)
+
+  const openPlayerProfile = (leader) => {
+    const profile = playersData.find((player) => Number(player.player_id) === Number(leader.player_id))
+    setSelectedPlayer(profile ? { ...leader, ...profile } : leader)
+  }
 
   useEffect(() => {
     axios.get('/api/leagues')
@@ -191,11 +222,24 @@ export default function Stats() {
       .finally(() => setLoadingLeaders(false))
   }, [leagueId, category])
 
+  useEffect(() => {
+    if (!selectedPlayer || selectedPlayer.jersey_number !== undefined) return
+    const profile = playersData.find((player) => Number(player.player_id) === Number(selectedPlayer.player_id))
+    if (profile) {
+      setSelectedPlayer((current) => current && Number(current.player_id) === Number(profile.player_id)
+        ? { ...current, ...profile }
+        : current)
+    }
+  }, [playersData, selectedPlayer?.player_id, selectedPlayer?.jersey_number])
+
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
 
   return (
     <div style={{ padding: 28, minHeight: '100%', color: 'var(--text)' }}>
+      {selectedPlayer && (
+        <PlayerProfileDialog player={selectedPlayer} onClose={() => setSelectedPlayer(null)} />
+      )}
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 22 }}>
         <div>
           <div style={{ fontSize: 20, fontWeight: 700 }}>Statistics</div>
@@ -272,6 +316,7 @@ export default function Stats() {
                     player={player}
                     statLabel={statCategories.find((item) => item.key === category)?.shortLabel || 'PPG'}
                     color={statCategories.find((item) => item.key === category)?.color || 'var(--orange)'}
+                    onClick={openPlayerProfile}
                   />
                 ))
               )}

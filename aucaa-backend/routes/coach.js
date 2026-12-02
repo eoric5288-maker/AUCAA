@@ -2,6 +2,7 @@ const router = require('express').Router()
 const db = require('../config/db')
 const { authMiddleware } = require('../middleware/auth')
 const { sendAccountApprovedEmail, sendAccountRejectedEmail } = require('../config/mailer')
+const { findActiveLeagueForTeams, findActiveLeagueForPlayer } = require('../services/teamRosterRules')
 
 // Middleware to ensure user is a coach
 function coachOnly(req, res, next) {
@@ -39,7 +40,7 @@ router.patch('/verifications/:playerId', authMiddleware, coachOnly, async (req, 
 
   try {
     const [[player]] = await db.query(`
-      SELECT p.player_id, p.user_id, u.username, u.email
+      SELECT p.player_id, p.user_id, p.team_id, p.verification_status, u.username, u.email
       FROM players p
       INNER JOIN users u ON u.id = p.user_id
       WHERE p.player_id = ? AND u.role = 'player' AND u.parent_user_id = ?
@@ -65,6 +66,14 @@ router.patch('/verifications/:playerId', authMiddleware, coachOnly, async (req, 
         )
         if (teams.length === 1) assignedTeamId = teams[0].team_id
       }
+    }
+
+    const activeLeague = await findActiveLeagueForTeams(db, [player.team_id, assignedTeamId])
+    const rosterWillChange =
+      String(player.team_id || '') !== String(assignedTeamId || '') ||
+      player.verification_status !== status
+    if (activeLeague && rosterWillChange) {
+      return res.status(409).json({ message: 'Players assigned to an active league cannot be removed, reassigned, or newly verified.' })
     }
 
     await db.query(
@@ -173,25 +182,126 @@ router.get('/teams', authMiddleware, coachOnly, async (req, res) => {
 // ── GET /api/coach/teams/:teamId/roster — get roster for a team ──
 router.get('/teams/:teamId/roster', authMiddleware, coachOnly, async (req, res) => {
   try {
-    const { teamId } = req.params
+    const teamId = Number(req.params.teamId)
     const userId = req.user.id
+    if (!Number.isSafeInteger(teamId) || teamId < 1) {
+      return res.status(400).json({ message: 'Invalid team ID.' })
+    }
 
-    // Verify coach owns this team
-    const [team] = await db.query('SELECT coach_id FROM teams WHERE team_id = ?', [teamId])
-    if (!team.length || team[0].coach_id !== userId)
+    const [[team]] = await db.query(`
+      SELECT t.team_id, t.team_name, t.division, t.league_id,
+             l.name AS league_name, l.season
+      FROM teams t
+      LEFT JOIN leagues l ON l.league_id = t.league_id
+      WHERE t.team_id = ? AND t.coach_id = ?
+    `, [teamId, userId])
+    if (!team)
       return res.status(403).json({ message: 'You do not have access to this team.' })
 
-    // Get roster
     const [rows] = await db.query(`
-      SELECT p.player_id, p.name, p.jersey_number, p.position, p.student_id,
-             p.date_of_birth, p.height, p.weight, p.barangay,
-             p.verification_status, p.verified_at, p.created_at
+      SELECT
+        p.player_id, p.name, p.jersey_number, p.position, p.profile_picture,
+        COALESCE(stats.games_played, 0) AS games_played,
+        COALESCE(stats.ppg, 0) AS ppg,
+        COALESCE(stats.fgm, 0) AS fgm,
+        COALESCE(stats.fga, 0) AS fga,
+        COALESCE(stats.fg_pct, 0) AS fg_pct,
+        COALESCE(stats.three_pm, 0) AS three_pm,
+        COALESCE(stats.three_pa, 0) AS three_pa,
+        COALESCE(stats.three_pct, 0) AS three_pct,
+        COALESCE(stats.ftm, 0) AS ftm,
+        COALESCE(stats.fta, 0) AS fta,
+        COALESCE(stats.ft_pct, 0) AS ft_pct,
+        COALESCE(stats.rpg, 0) AS rpg,
+        COALESCE(stats.apg, 0) AS apg,
+        COALESCE(stats.topg, 0) AS topg,
+        COALESCE(stats.spg, 0) AS spg,
+        COALESCE(stats.bpg, 0) AS bpg
       FROM players p
-      WHERE p.team_id = ?
+      LEFT JOIN (
+        SELECT
+          ps.player_id,
+          SUM(COALESCE(ps.played, 0)) AS games_played,
+          ROUND(SUM(COALESCE(ps.points, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS ppg,
+          ROUND(SUM(COALESCE(ps.field_goals_made, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS fgm,
+          ROUND(SUM(COALESCE(ps.field_goals_attempted, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS fga,
+          ROUND(100 * SUM(COALESCE(ps.field_goals_made, 0)) / NULLIF(SUM(COALESCE(ps.field_goals_attempted, 0)), 0), 1) AS fg_pct,
+          ROUND(SUM(COALESCE(ps.three_pointers_made, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS three_pm,
+          ROUND(SUM(COALESCE(ps.three_pointers_attempted, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS three_pa,
+          ROUND(100 * SUM(COALESCE(ps.three_pointers_made, 0)) / NULLIF(SUM(COALESCE(ps.three_pointers_attempted, 0)), 0), 1) AS three_pct,
+          ROUND(SUM(COALESCE(ps.free_throws_made, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS ftm,
+          ROUND(SUM(COALESCE(ps.free_throws_attempted, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS fta,
+          ROUND(100 * SUM(COALESCE(ps.free_throws_made, 0)) / NULLIF(SUM(COALESCE(ps.free_throws_attempted, 0)), 0), 1) AS ft_pct,
+          ROUND(SUM(COALESCE(ps.rebounds, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS rpg,
+          ROUND(SUM(COALESCE(ps.assists, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS apg,
+          ROUND(SUM(COALESCE(ps.turnovers, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS topg,
+          ROUND(SUM(COALESCE(ps.steals, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS spg,
+          ROUND(SUM(COALESCE(ps.blocks, 0)) / NULLIF(SUM(COALESCE(ps.played, 0)), 0), 1) AS bpg
+        FROM player_stats ps
+        JOIN players stat_player ON stat_player.player_id = ps.player_id
+        JOIN games g ON g.game_id = ps.game_id
+          AND (g.home_team_id = stat_player.team_id OR g.away_team_id = stat_player.team_id)
+        LEFT JOIN game_cancellation_records cancellation ON cancellation.game_id = g.game_id
+        WHERE g.status = 'completed'
+          OR (g.status = 'canceled' AND cancellation.confirmed_at IS NOT NULL)
+        GROUP BY ps.player_id
+      ) stats ON stats.player_id = p.player_id
+      WHERE p.team_id = ? AND p.verification_status = 'verified'
       ORDER BY p.jersey_number, p.name
     `, [teamId])
 
-    res.json(rows)
+    const [[teamStats]] = await db.query(`
+      SELECT
+        t.team_id, t.team_name, t.division,
+        COALESCE(game_stats.games_played, 0) AS games_played,
+        COALESCE(game_stats.ppg, 0) AS ppg,
+        COALESCE(ROUND(player_totals.rebounds / NULLIF(game_stats.games_played, 0), 1), 0) AS rpg,
+        COALESCE(ROUND(player_totals.assists / NULLIF(game_stats.games_played, 0), 1), 0) AS apg,
+        COALESCE(ROUND(
+          100 * player_totals.fgm / NULLIF(player_totals.fga, 0), 1
+        ), 0) AS fg_pct
+      FROM teams t
+      LEFT JOIN (
+        SELECT team_games.team_id, COUNT(*) AS games_played,
+          COALESCE(ROUND(AVG(team_games.points), 1), 0) AS ppg
+        FROM (
+          SELECT g.home_team_id AS team_id, COALESCE(g.home_score, 0) AS points
+          FROM games g
+          WHERE g.league_id = ? AND g.home_team_id = ?
+            AND (g.status = 'completed' OR (g.status = 'canceled' AND EXISTS (
+              SELECT 1 FROM game_cancellation_records cancellation
+              WHERE cancellation.game_id = g.game_id AND cancellation.confirmed_at IS NOT NULL
+            )))
+          UNION ALL
+          SELECT g.away_team_id AS team_id, COALESCE(g.away_score, 0) AS points
+          FROM games g
+          WHERE g.league_id = ? AND g.away_team_id = ?
+            AND (g.status = 'completed' OR (g.status = 'canceled' AND EXISTS (
+              SELECT 1 FROM game_cancellation_records cancellation
+              WHERE cancellation.game_id = g.game_id AND cancellation.confirmed_at IS NOT NULL
+            )))
+        ) team_games
+        GROUP BY team_games.team_id
+      ) game_stats ON game_stats.team_id = t.team_id
+      LEFT JOIN (
+        SELECT p.team_id,
+          SUM(COALESCE(ps.rebounds, 0)) AS rebounds,
+          SUM(COALESCE(ps.assists, 0)) AS assists,
+          SUM(COALESCE(ps.field_goals_made, 0)) AS fgm,
+          SUM(COALESCE(ps.field_goals_attempted, 0)) AS fga
+        FROM player_stats ps
+        JOIN players p ON p.player_id = ps.player_id
+        JOIN games g ON g.game_id = ps.game_id
+          AND (g.home_team_id = p.team_id OR g.away_team_id = p.team_id)
+        LEFT JOIN game_cancellation_records cancellation ON cancellation.game_id = g.game_id
+        WHERE g.league_id = ? AND p.team_id = ?
+          AND (g.status = 'completed' OR (g.status = 'canceled' AND cancellation.confirmed_at IS NOT NULL))
+        GROUP BY p.team_id
+      ) player_totals ON player_totals.team_id = t.team_id
+      WHERE t.team_id = ?
+    `, [team.league_id, teamId, team.league_id, teamId, team.league_id, teamId, teamId])
+
+    res.json({ team: { ...team, ...teamStats }, players: rows })
   } catch (err) {
     console.error(err)
     res.status(500).json({ message: 'Failed to fetch team roster.' })
@@ -205,15 +315,25 @@ router.post('/players', authMiddleware, coachOnly, async (req, res) => {
     const userId = req.user.id
 
     // Verify coach owns this team
-    const [team] = await db.query('SELECT coach_id FROM teams WHERE team_id = ?', [team_id])
+    const [team] = await db.query('SELECT team_id, coach_id FROM teams WHERE team_id = ?', [team_id])
     if (!team.length || team[0].coach_id !== userId)
       return res.status(403).json({ message: 'You do not have access to this team.' })
 
+    const targetLeague = await findActiveLeagueForTeams(db, [team_id])
+    if (targetLeague) {
+      return res.status(409).json({ message: 'Players cannot be added to a team after its league becomes active.' })
+    }
+
     // Case 1: Add existing verified player to roster
     if (player_id) {
-      const [player] = await db.query('SELECT player_id FROM players WHERE player_id = ? AND verification_status = ?', [player_id, 'verified'])
+      const [player] = await db.query('SELECT player_id, team_id FROM players WHERE player_id = ? AND verification_status = ?', [player_id, 'verified'])
       if (!player.length)
         return res.status(400).json({ message: 'Player not found or not verified.' })
+
+      const activeSourceLeague = await findActiveLeagueForTeams(db, [player[0].team_id])
+      if (activeSourceLeague) {
+        return res.status(409).json({ message: 'Players cannot be switched from an active league roster.' })
+      }
 
       await db.query('UPDATE players SET team_id = ? WHERE player_id = ?', [team_id, player_id])
       const [updated] = await db.query('SELECT * FROM players WHERE player_id = ?', [player_id])
@@ -250,10 +370,17 @@ router.patch('/players/:playerId', authMiddleware, coachOnly, async (req, res) =
 
     // Verify the player belongs to this coach, then validate any selected team.
     const [player] = await db.query(`
-      SELECT p.player_id FROM players p
-      INNER JOIN users u ON p.user_id = u.id
-      WHERE p.player_id = ? AND u.parent_user_id = ?
-    `, [playerId, userId])
+      SELECT p.player_id, p.team_id FROM players p
+      LEFT JOIN users u ON p.user_id = u.id
+      WHERE p.player_id = ?
+        AND (
+          u.parent_user_id = ?
+          OR EXISTS (
+            SELECT 1 FROM teams t
+            WHERE t.team_id = p.team_id AND t.coach_id = ?
+          )
+        )
+    `, [playerId, userId, userId])
 
     if (!player.length) return res.status(403).json({ message: 'Player not found under your management.' })
 
@@ -265,6 +392,13 @@ router.patch('/players/:playerId', authMiddleware, coachOnly, async (req, res) =
       if (!team.length) return res.status(403).json({ message: 'You can only assign players to your own teams.' })
     } else if (team_id !== undefined) {
       selectedTeamId = null
+    }
+
+    if (team_id !== undefined && String(player[0].team_id || '') !== String(selectedTeamId || '')) {
+      const activeLeague = await findActiveLeagueForTeams(db, [player[0].team_id, selectedTeamId])
+      if (activeLeague) {
+        return res.status(409).json({ message: 'Players cannot be removed or switched while their league is active.' })
+      }
     }
 
     const updates = []
@@ -302,13 +436,19 @@ router.delete('/players/:playerId', authMiddleware, coachOnly, async (req, res) 
 
     // Verify player belongs to coach's team
     const [player] = await db.query(`
-      SELECT p.player_id FROM players p
+      SELECT p.player_id
+      FROM players p
       INNER JOIN teams t ON p.team_id = t.team_id
       WHERE p.player_id = ? AND t.coach_id = ?
     `, [playerId, userId])
 
     if (!player.length)
       return res.status(403).json({ message: 'Player not found in your roster.' })
+
+    const activeLeague = await findActiveLeagueForPlayer(db, playerId)
+    if (activeLeague) {
+      return res.status(409).json({ message: 'Players on an active league roster cannot be removed.' })
+    }
 
     // Remove player from team (set team_id to NULL and revert to pending status)
     await db.query('UPDATE players SET team_id = NULL, verification_status = ? WHERE player_id = ?', ['pending', playerId])

@@ -8,6 +8,7 @@ const getStandingsForLeague = async (leagueId) => {
       t.team_id,
       t.team_name,
       t.league_id,
+      COUNT(g.game_id) AS games_played,
       COUNT(CASE WHEN (g.home_team_id = t.team_id AND g.home_score > g.away_score)
                   OR (g.away_team_id = t.team_id AND g.away_score > g.home_score)
                  THEN 1 END) AS wins,
@@ -39,10 +40,11 @@ const getStandingsForLeague = async (leagueId) => {
 const findExactTies = (standings) => {
   const groups = []
   let currentGroup = []
+  const playedStandings = standings.filter((team) => Number(team.games_played) > 0)
 
-  for (let i = 0; i < standings.length; i++) {
-    const team = standings[i]
-    const prev = standings[i - 1]
+  for (let i = 0; i < playedStandings.length; i++) {
+    const team = playedStandings[i]
+    const prev = playedStandings[i - 1]
     const tiedWithPrev = prev &&
       team.wins === prev.wins &&
       team.point_diff === prev.point_diff &&
@@ -113,9 +115,9 @@ router.get('/:leagueId', async (req, res) => {
     const [rows] = await db.query(`
       SELECT
         sv.*,
-        (sv.wins + sv.losses) AS games_played,
-        CASE WHEN (sv.wins + sv.losses) > 0
-          THEN ROUND(sv.points_for / (sv.wins + sv.losses), 1)
+        COALESCE(gp.games_played, 0) AS games_played,
+        CASE WHEN COALESCE(gp.games_played, 0) > 0
+          THEN ROUND(sv.points_for / gp.games_played, 1)
           ELSE 0
         END AS avg_points,
         (
@@ -131,9 +133,23 @@ router.get('/:leagueId', async (req, res) => {
             )
         ) AS standing_rank
       FROM standings_view sv
+      LEFT JOIN (
+        SELECT completed_appearances.league_id, completed_appearances.team_id,
+             COUNT(*) AS games_played
+        FROM (
+        SELECT league_id, home_team_id AS team_id
+        FROM games
+        WHERE league_id = ? AND status = 'completed'
+        UNION ALL
+        SELECT league_id, away_team_id AS team_id
+        FROM games
+        WHERE league_id = ? AND status = 'completed'
+        ) completed_appearances
+        GROUP BY completed_appearances.league_id, completed_appearances.team_id
+      ) gp ON gp.league_id = sv.league_id AND gp.team_id = sv.team_id
       WHERE sv.league_id = ?
       ORDER BY sv.wins DESC, sv.point_diff DESC, sv.points_for DESC, sv.points_against ASC, sv.team_name ASC
-    `, [req.params.leagueId])
+    `, [req.params.leagueId, req.params.leagueId, req.params.leagueId])
     res.json(rows)
   } catch (err) {
     console.error(err)

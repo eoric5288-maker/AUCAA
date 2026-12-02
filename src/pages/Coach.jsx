@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import axios from 'axios'
+import TeamRosterDialog from '../components/TeamRosterDialog'
 
 // ── Reusable Styles ──────────────────────────────────────────
 const btnStyles = {
@@ -52,6 +53,7 @@ function Section({ title, icon, children, action }) {
 // ── Main Coach Dashboard ─────────────────────────────────────
 export default function Coach() {
   const [teams, setTeams] = useState([])
+  const [selectedTeam, setSelectedTeam] = useState(null)
   const [activeTab, setActiveTab] = useState('verification')
   const [regCodesView, setRegCodesView] = useState('codes')
   const [playerVerifications, setPlayerVerifications] = useState([])
@@ -261,6 +263,7 @@ export default function Coach() {
                     <th style={thStyle}>Season</th>
                     <th style={thStyle}>Division</th>
                     <th style={thStyle}>Players</th>
+                    <th style={thStyle}>Roster</th>
                   </tr></thead>
                   <tbody>
                     {teams.map(team => (
@@ -270,6 +273,9 @@ export default function Coach() {
                         <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{team.season || '—'}</td>
                         <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{team.division || 'Open'}</td>
                         <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{team.roster_count || 0}</td>
+                        <td style={tdStyle}>
+                          <Btn color="orange" onClick={() => setSelectedTeam(team)}>View roster &amp; stats</Btn>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -496,6 +502,13 @@ export default function Coach() {
       </Section>
 
       </>}
+        {selectedTeam && (
+          <TeamRosterDialog
+            team={selectedTeam}
+            rosterUrl={`/api/coach/teams/${selectedTeam.team_id}/roster`}
+            onClose={() => setSelectedTeam(null)}
+          />
+        )}
       </main>
     </div>
   )

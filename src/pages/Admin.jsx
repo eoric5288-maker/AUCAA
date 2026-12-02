@@ -4,6 +4,7 @@ import axios from 'axios'
 import { useAuth } from '../context/AuthContext'
 import { useSocket } from '../hooks/useSocket'
 import ConfirmModal from '../components/ConfirmModal'
+import LineupSelectionDialog from '../components/LineupSelectionDialog'
 import LiveScoreboard from './LiveScoreboard'
 
 // ── Stat Card ────────────────────────────────────────────────
@@ -40,7 +41,7 @@ function Section({ title, icon, children, action }) {
 // ── Badge ────────────────────────────────────────────────────
 function Badge({ value, type }) {
   const label = typeof value === 'string' ? value.replace('_', ' ') : value
-  const isStatus = ['live', 'upcoming', 'completed', 'active', 'suspended', 'used', 'unused'].includes(String(value || '').toLowerCase())
+  const isStatus = ['live', 'upcoming', 'completed', 'canceled', 'active', 'suspended', 'used', 'unused'].includes(String(value || '').toLowerCase())
 
   if (isStatus) {
     return <span style={{ color: 'var(--text-muted)', fontWeight: 600, textTransform: 'capitalize' }}>{label}</span>
@@ -79,6 +80,38 @@ function Select({ label, children, ...props }) {
       <select style={{ width: '100%', fontSize: 13 }} {...props}>{children}</select>
     </div>
   )
+}
+
+function dateTimeLocalValue(value) {
+  if (!value) return ''
+
+  if (typeof value === 'string') {
+    const localDateTime = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(value)
+    if (localDateTime && !/(Z|[+-]\d{2}:\d{2})$/i.test(value)) {
+      return `${localDateTime[1]}T${localDateTime[2]}`
+    }
+  }
+
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.valueOf())) return ''
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60 * 1000)
+  return localDate.toISOString().slice(0, 16)
+}
+
+function formatScheduleDateTime(value) {
+  if (!value) return 'Unscheduled'
+  const normalized = typeof value === 'string' && !/(Z|[+-]\d{2}:\d{2})$/i.test(value)
+    ? value.replace(' ', 'T')
+    : value
+  const date = normalized instanceof Date ? normalized : new Date(normalized)
+  if (Number.isNaN(date.valueOf())) return 'Unscheduled'
+  return date.toLocaleString('en-PH', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function Btn({ children, color, onClick, style = {} }) {
@@ -900,6 +933,9 @@ function TeamsManagement() {
       />
 
       <Section title="Teams Management" icon="ti-shield">
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
+          Teams need at least 5 verified players to participate in a league. Rosters are locked once the league is active.
+        </div>
         <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 8, padding: 14, marginBottom: 14 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 10 }}>{editing ? 'Edit Team' : 'Add New Team'}</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -938,7 +974,7 @@ function TeamsManagement() {
             <th style={thStyle}>Team Name</th>
             <th style={thStyle}>Division</th>
             <th style={thStyle}>Coach</th>
-            <th style={thStyle}>Players</th>
+            <th style={thStyle}>Verified Players</th>
             <th style={thStyle}>Actions</th>
           </tr></thead>
           <tbody>
@@ -947,7 +983,9 @@ function TeamsManagement() {
                 <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--text)' }}>{t.team_name}</td>
                 <td style={tdStyle}><Badge value={t.division || 'Open'} /></td>
                 <td style={{ ...tdStyle, color: t.coach_name ? 'var(--text)' : 'var(--text-muted)' }}>{t.coach_name || 'Unassigned'}</td>
-                <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{t.player_count} players</td>
+                <td style={{ ...tdStyle, color: Number(t.player_count) >= 5 ? '#22c55e' : '#ef4444' }}>
+                  {t.player_count}/5{Number(t.player_count) < 5 ? ' — not eligible' : ''}
+                </td>
                 <td style={tdStyle}>
                   <div style={{ display: 'flex', gap: 5 }}>
                     <Btn color="orange" onClick={() => startEdit(t)}>Edit</Btn>
@@ -974,23 +1012,34 @@ function GamesManagement() {
   const [teams, setTeams] = useState([])
   const [leagues, setLeagues] = useState([])
   const [showForm, setShowForm] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
   const [form, setForm] = useState({ league_id: '', home_team_id: '', away_team_id: '', scheduled_time: '', venue: '', bracket_stage: '' })
   const [liveLinks, setLiveLinks] = useState({})
   const [msg, setMsg] = useState('')
   const [editingGame, setEditingGame] = useState(null)
   const [editForm, setEditForm] = useState({})
+  const [replacingGame, setReplacingGame] = useState(false)
   const [savingEdit, setSavingEdit] = useState(false)
+  const [startingGame, setStartingGame] = useState(null)
+  const [startingRosters, setStartingRosters] = useState(null)
+  const [startingLineupLoading, setStartingLineupLoading] = useState(false)
+  const [startingLineupSaving, setStartingLineupSaving] = useState(false)
+  const [startingLineupError, setStartingLineupError] = useState('')
 
   const load = useCallback(async () => {
     try {
-      const [gr, tr, lr] = await Promise.all([axios.get('/api/admin/games'), axios.get('/api/admin/teams'), axios.get('/api/leagues')])
+      const [gr, tr, lr] = await Promise.all([
+        axios.get(`/api/admin/games?archived=${showArchived}`),
+        axios.get('/api/admin/teams'),
+        axios.get('/api/leagues'),
+      ])
       setGames(gr.data)
       setTeams(tr.data)
       setLeagues(lr.data)
       setForm(current => ({ ...current, league_id: current.league_id || lr.data[0]?.league_id || '' }))
       setLiveLinks(Object.fromEntries(gr.data.map(g => [g.game_id, g.live_link || ''])))
     } catch (_) {}
-  }, [])
+  }, [showArchived])
 
   useEffect(() => { load() }, [load])
 
@@ -1038,18 +1087,82 @@ function GamesManagement() {
     }
   }
 
+  const openStartingLineup = async (game) => {
+    setStartingGame(game)
+    setStartingRosters(null)
+    setStartingLineupError('')
+    setStartingLineupLoading(true)
+    try {
+      const [homeRes, awayRes] = await Promise.all([
+        axios.get(`/api/teams/${game.home_team_id}/roster`),
+        axios.get(`/api/teams/${game.away_team_id}/roster`),
+      ])
+      setStartingRosters({
+        home: homeRes.data.players,
+        away: awayRes.data.players,
+      })
+    } catch (err) {
+      console.error('Failed to load starting lineups:', err)
+      setStartingLineupError(err.response?.data?.message || 'Failed to load both team rosters.')
+    } finally {
+      setStartingLineupLoading(false)
+    }
+  }
+
+  const startGameWithLineup = async (lineup) => {
+    if (!startingGame || startingLineupSaving) return
+    setStartingLineupSaving(true)
+    setStartingLineupError('')
+    try {
+      await axios.patch(`/api/admin/games/${startingGame.game_id}/status`, {
+        status: 'live',
+        link: liveLinks[startingGame.game_id] || '',
+        starting_lineup: lineup,
+      })
+      setStartingGame(null)
+      setStartingRosters(null)
+      setMsg('Game started with the selected starting five.')
+      await load()
+    } catch (err) {
+      setStartingLineupError(err.response?.data?.message || 'Failed to start the game.')
+    } finally {
+      setStartingLineupSaving(false)
+    }
+  }
+
+  const setGameArchived = async (game, archived) => {
+    try {
+      await axios.patch(`/api/admin/games/${game.game_id}/archive`, { archived })
+      setMsg(archived ? 'Game archived.' : 'Game restored to current games.')
+      await load()
+      window.setTimeout(() => setMsg(''), 2500)
+    } catch (err) {
+      setMsg(err.response?.data?.message || 'Failed to update game archive status.')
+    }
+  }
+
   const [confirmState, setConfirmState] = useState(null)
 
   const deleteGame = async (game) => {
+    const inActiveBracket = Number(game.in_active_bracket) === 1
+    const inActiveLeague = game.league_status === 'active'
+    const matchup = `${game.home_team_name || 'TBD'} vs ${game.away_team_name || 'TBD'}`
+    const deletionWarning = inActiveBracket
+      ? `This game is part of the active tournament bracket for ${game.league_name || 'this league'}. Its game data and stats will be deleted, and the bracket may have an empty slot. `
+      : inActiveLeague
+        ? `This game belongs to the active league ${game.league_name || ''}. Its game data and stats will be deleted, affecting league standings. `
+        : ''
     setConfirmState({
-      title: 'Delete game',
-      message: `Delete "${game.home_team_name} vs ${game.away_team_name}"? This action cannot be undone.`,
-      confirmText: 'Delete',
+      title: inActiveBracket || inActiveLeague ? 'Delete active tournament game?' : 'Delete game',
+      message: `${deletionWarning}Delete "${matchup}"? This action cannot be undone.`,
+      confirmText: 'Delete Game',
       tone: 'danger',
       icon: 'ti-trash',
       onConfirm: async () => {
         try {
-          await axios.delete(`/api/admin/games/${game.game_id}`)
+          await axios.delete(`/api/admin/games/${game.game_id}`, {
+            data: { confirm_active_game_delete: true }
+          })
           setConfirmState(null)
           setMsg('Game deleted successfully!')
           load()
@@ -1065,12 +1178,13 @@ function GamesManagement() {
     })
   }
 
-  const openEditGame = (game) => {
+  const openEditGame = (game, replace = false) => {
     setEditingGame(game)
+    setReplacingGame(replace)
     setEditForm({
-      home_team_id: game.home_team_id,
-      away_team_id: game.away_team_id,
-      scheduled_time: game.scheduled_time ? new Date(game.scheduled_time).toISOString().slice(0, 16) : '',
+      home_team_id: String(game.home_team_id || ''),
+      away_team_id: String(game.away_team_id || ''),
+      scheduled_time: dateTimeLocalValue(game.scheduled_time),
       venue: game.venue || '',
       bracket_stage: game.bracket_stage || ''
     })
@@ -1090,10 +1204,10 @@ function GamesManagement() {
     }
 
     const currentStage = editingGame.bracket_stage || ''
-    const currentScheduledTime = editingGame.scheduled_time ? new Date(editingGame.scheduled_time).toISOString().slice(0, 16) : ''
-    const hasChanges = (
-      editForm.home_team_id !== editingGame.home_team_id ||
-      editForm.away_team_id !== editingGame.away_team_id ||
+    const currentScheduledTime = dateTimeLocalValue(editingGame.scheduled_time)
+    const hasChanges = replacingGame || (
+      editForm.home_team_id !== String(editingGame.home_team_id || '') ||
+      editForm.away_team_id !== String(editingGame.away_team_id || '') ||
       editForm.scheduled_time !== currentScheduledTime ||
       editForm.venue !== (editingGame.venue || '') ||
       editForm.bracket_stage !== currentStage
@@ -1106,29 +1220,62 @@ function GamesManagement() {
       return
     }
 
-    setSavingEdit(true)
-    try {
-      const payload = {
-        home_team_id: editForm.home_team_id,
-        away_team_id: editForm.away_team_id,
-        scheduled_time: editForm.scheduled_time,
-        venue: editForm.venue,
-        bracket_stage: editForm.bracket_stage || null
-      }
-      await axios.patch(`/api/admin/games/${editingGame.game_id}`, payload)
-      setMsg('Game updated!')
-      setEditingGame(null)
-      load()
-      if (shouldReturnToAnnouncements) {
-        navigate('/announcements')
-        return
-      }
-      setTimeout(() => setMsg(''), 2000)
-    } catch (err) {
-      setMsg(err.response?.data?.message || 'Failed to update game.')
-    } finally {
-      setSavingEdit(false)
+    const scheduledDate = new Date(editForm.scheduled_time)
+    if (!editForm.scheduled_time || Number.isNaN(scheduledDate.valueOf()) || scheduledDate < new Date()) {
+      setMsg('Choose a valid date and time in the future.')
+      return
     }
+
+    const save = async () => {
+      setSavingEdit(true)
+      try {
+        const payload = {
+          home_team_id: editForm.home_team_id,
+          away_team_id: editForm.away_team_id,
+          scheduled_time: editForm.scheduled_time,
+          venue: editForm.venue
+        }
+        if (replacingGame) {
+          await axios.post(`/api/admin/games/${editingGame.game_id}/replace`, payload)
+        } else {
+          await axios.patch(`/api/admin/games/${editingGame.game_id}`, {
+            ...payload,
+            bracket_stage: editForm.bracket_stage || null
+          })
+        }
+        setMsg(replacingGame ? 'Bracket game replaced!' : 'Game updated!')
+        setEditingGame(null)
+        setReplacingGame(false)
+        load()
+        if (shouldReturnToAnnouncements) {
+          navigate('/announcements')
+          return
+        }
+        setTimeout(() => setMsg(''), 2000)
+      } catch (err) {
+        setMsg(err.response?.data?.message || (replacingGame ? 'Failed to replace bracket game.' : 'Failed to update game.'))
+      } finally {
+        setSavingEdit(false)
+      }
+    }
+
+    if (replacingGame) {
+      setConfirmState({
+        title: 'Replace bracket game',
+        message: 'This will clear the current game result and player statistics while keeping this tournament slot. Continue?',
+        confirmText: 'Replace Game',
+        tone: 'danger',
+        icon: 'ti-alert-circle',
+        onConfirm: async () => {
+          setConfirmState(null)
+          await save()
+        },
+        onClose: () => setConfirmState(null),
+      })
+      return
+    }
+
+    await save()
   }
 
   const thStyle = { padding: '8px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.6px', textAlign: 'left', borderBottom: '1px solid var(--border)' }
@@ -1148,11 +1295,21 @@ function GamesManagement() {
       />
 
       <Section title="Games Management" icon="ti-ball-basketball" action={
-        <Btn color="orange" onClick={() => setShowForm(s => !s)} style={{ padding: '4px 14px' }}>
-          {showForm ? 'Cancel' : '+ Add Game'}
-        </Btn>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Btn color="gray" onClick={() => { setShowArchived(current => !current); setShowForm(false) }} style={{ padding: '4px 14px' }}>
+            {showArchived ? 'Show Current Games' : 'Show Archived Games'}
+          </Btn>
+          {!showArchived && (
+            <Btn color="orange" onClick={() => setShowForm(s => !s)} style={{ padding: '4px 14px' }}>
+              {showForm ? 'Cancel' : '+ Add Game'}
+            </Btn>
+          )}
+        </div>
       }>
-      {showForm && (
+      <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 10 }}>
+        Showing {showArchived ? 'archived' : 'current'} games.
+      </div>
+      {showForm && !showArchived && (
         <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 8, padding: 14, marginBottom: 14 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 10 }}>Schedule New Game</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -1181,9 +1338,9 @@ function GamesManagement() {
           <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
             <Btn color="orange" onClick={create} style={{ padding: '6px 18px' }}>Create Game</Btn>
           </div>
-          {msg && <div style={{ fontSize: 12, color: msg.includes('!') ? '#22c55e' : '#ef4444', marginTop: 6 }}>{msg}</div>}
         </div>
       )}
+      {msg && <div role="status" style={{ fontSize: 12, color: /archived|restored|updated|created/i.test(msg) ? '#22c55e' : '#ef4444', marginBottom: 10 }}>{msg}</div>}
 
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead><tr>
@@ -1200,21 +1357,19 @@ function GamesManagement() {
           {games.map(g => (
             <tr key={g.game_id}>
               <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--text)' }}>
-                {g.home_team_name} <span style={{ color: 'var(--text-muted)' }}>vs</span> {g.away_team_name}
+                {g.home_team_name || 'TBD'} <span style={{ color: 'var(--text-muted)' }}>vs</span> {g.away_team_name || 'TBD'}
               </td>
               <td style={{ ...tdStyle, color: 'var(--text-muted)', fontSize: 11 }}>{g.league_name || '—'}</td>
               <td style={{ ...tdStyle, fontFamily: 'monospace', color: 'var(--orange)', fontWeight: 700 }}>
                 {g.home_score} — {g.away_score}
               </td>
+              <td style={{ ...tdStyle, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{g.bracket_stage ? g.bracket_stage.replace('_', ' ') : '—'}</td>
               <td style={tdStyle}><Badge value={g.status} /></td>
-              <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>
-                {new Date(g.scheduled_time).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-              </td>
-              <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{g.bracket_stage ? g.bracket_stage.replace('_', ' ') : '—'}</td>
-              <td style={{ ...tdStyle, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{g.status}</td>
+              <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{formatScheduleDateTime(g.scheduled_time)}</td>
+              <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>{g.venue || '—'}</td>
               <td style={{ ...tdStyle, color: 'var(--text-muted)' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {g.status !== 'live' && (
+                  {!['live', 'canceled'].includes(g.status) && (
                     <input
                       value={liveLinks[g.game_id] || ''}
                       onChange={e => setLiveLinks(prev => ({ ...prev, [g.game_id]: e.target.value }))}
@@ -1223,14 +1378,31 @@ function GamesManagement() {
                     />
                   )}
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                    {g.status !== 'live' && <Btn color="red" onClick={() => updateStatus(g.game_id, 'live', liveLinks[g.game_id])}>Go Live</Btn>}
+                    {g.bracket_id
+                      ? !showArchived && !g.bracket_deleted_at && ['upcoming', 'canceled', 'completed', 'forfeited'].includes(g.status) && (
+                        <Btn color="orange" onClick={() => openEditGame(g, true)}>Replace</Btn>
+                      )
+                      : <Btn color="gray" onClick={() => openEditGame(g)}>Edit</Btn>}
+                    {showArchived
+                      ? <Btn color="gray" onClick={() => setGameArchived(g, false)}>Restore</Btn>
+                      : ['completed', 'forfeited'].includes(g.status) && <Btn color="gray" onClick={() => setGameArchived(g, true)}>Archive</Btn>}
+                    {!showArchived && !['completed', 'forfeited', 'live', 'canceled'].includes(g.status) && (
+                      <Btn
+                        color="red"
+                        onClick={() => g.status === 'upcoming'
+                          ? openStartingLineup(g)
+                          : updateStatus(g.game_id, 'live', liveLinks[g.game_id])}
+                      >
+                        Go Live
+                      </Btn>
+                    )}
                     <Btn color="gray" onClick={() => deleteGame(g)}>Delete</Btn>
                   </div>
                 </div>
               </td>
             </tr>
           ))}
-          {games.length === 0 && <tr><td colSpan={8} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>No games yet.</td></tr>}
+          {games.length === 0 && <tr><td colSpan={8} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>{showArchived ? 'No archived games.' : 'No current games yet.'}</td></tr>}
         </tbody>
       </table>
 
@@ -1241,37 +1413,40 @@ function GamesManagement() {
         }} onClick={(event) => {
           if (event.target !== event.currentTarget) return
           setEditingGame(null)
-          navigate('/announcements')
+          setReplacingGame(false)
+          if (new URLSearchParams(window.location.search).has('editGame')) navigate('/announcements')
         }}>
           <div style={{
             background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 14,
             width: '100%', maxWidth: 500, padding: 28
           }}>
-            <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)', marginBottom: 16 }}>Edit Game</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)', marginBottom: 16 }}>
+              {replacingGame ? 'Replace Bracket Game' : 'Edit Game'}
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>Home Team</label>
                 <select value={editForm.home_team_id} onChange={e => setEditForm(f => ({...f, home_team_id: e.target.value}))} style={{ width: '100%', padding: '8px 10px' }}>
                   <option value="">Select home team</option>
-                  {teams.map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
+                  {teams.filter(t => !replacingGame || String(t.league_id) === String(editingGame.league_id)).map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
                 </select>
               </div>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>Away Team</label>
                 <select value={editForm.away_team_id} onChange={e => setEditForm(f => ({...f, away_team_id: e.target.value}))} style={{ width: '100%', padding: '8px 10px' }}>
                   <option value="">Select away team</option>
-                  {teams.map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
+                  {teams.filter(t => !replacingGame || String(t.league_id) === String(editingGame.league_id)).map(t => <option key={t.team_id} value={t.team_id}>{t.team_name}</option>)}
                 </select>
               </div>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>Date & Time</label>
-                <input type="datetime-local" value={editForm.scheduled_time} onChange={e => setEditForm(f => ({...f, scheduled_time: e.target.value}))} style={{ width: '100%', padding: '8px 10px' }} />
+                <input type="datetime-local" min={dateTimeLocalValue(new Date())} required value={editForm.scheduled_time} onChange={e => setEditForm(f => ({...f, scheduled_time: e.target.value}))} style={{ width: '100%', padding: '8px 10px' }} />
               </div>
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>Venue</label>
                 <input type="text" value={editForm.venue} onChange={e => setEditForm(f => ({...f, venue: e.target.value}))} placeholder="e.g. Legazpi City Sports Complex" style={{ width: '100%', padding: '8px 10px' }} />
               </div>
-              <div>
+              {!replacingGame && <div>
                 <label style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>Bracket Stage</label>
                 <select value={editForm.bracket_stage} onChange={e => setEditForm(f => ({...f, bracket_stage: e.target.value}))} style={{ width: '100%', padding: '8px 10px' }}>
                   <option value="">Select stage (optional)</option>
@@ -1280,19 +1455,40 @@ function GamesManagement() {
                   <option value="final">Final</option>
                   <option value="third_place">Third Place</option>
                 </select>
-              </div>
+              </div>}
             </div>
             {msg && <div style={{ fontSize: 12, color: msg.includes('!') || msg.includes('updated') ? '#22c55e' : '#ef4444', marginBottom: 12 }}>{msg}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
-              <Btn color="orange" onClick={saveEditGame} disabled={savingEdit} style={{ padding: '8px 16px', flex: 1 }}>{savingEdit ? 'Saving...' : 'Save'}</Btn>
+              <Btn color="orange" onClick={saveEditGame} disabled={savingEdit} style={{ padding: '8px 16px', flex: 1 }}>
+                {savingEdit ? 'Saving...' : replacingGame ? 'Replace Game' : 'Save'}
+              </Btn>
               <Btn color="gray" onClick={() => {
                 setEditingGame(null)
+                setReplacingGame(false)
                 setMsg('')
                 if (new URLSearchParams(window.location.search).has('editGame')) navigate('/announcements')
               }} style={{ padding: '8px 16px' }}>Cancel</Btn>
             </div>
           </div>
         </div>
+      )}
+      {startingGame && (
+        <LineupSelectionDialog
+          game={startingGame}
+          homePlayers={startingRosters?.home || []}
+          awayPlayers={startingRosters?.away || []}
+          loading={startingLineupLoading}
+          saving={startingLineupSaving}
+          error={startingLineupError}
+          roleLabel="starters selected"
+          onClose={() => {
+            if (startingLineupSaving) return
+            setStartingGame(null)
+            setStartingRosters(null)
+            setStartingLineupError('')
+          }}
+          onConfirm={startGameWithLineup}
+        />
       )}
       </Section>
     </>
@@ -1382,7 +1578,7 @@ export default function Admin() {
       </div>
 
       {/* Main content */}
-      <div style={{ flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minWidth: 0, minHeight: 0, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
 
         {/* Dashboard */}
         {activeTab === 'dashboard' && (

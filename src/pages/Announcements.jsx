@@ -159,15 +159,24 @@ export default function Announcements() {
   }
 
   const handleDeleteGame = (game) => {
+    const inActiveBracket = Number(game.in_active_bracket) === 1
+    const inActiveLeague = game.league_status === 'active'
+    const warning = inActiveBracket
+      ? 'This game is part of the active tournament bracket. Deleting it also removes its game data and may leave an empty bracket slot. '
+      : inActiveLeague
+        ? `This game belongs to the active league ${game.league_name || ''}. Deleting it affects league standings. `
+        : ''
     setConfirmState({
-      title: 'Delete game',
-      message: `Delete "${game.home_team_name} vs ${game.away_team_name}"? This action cannot be undone.`,
-      confirmText: 'Delete',
+      title: inActiveBracket || inActiveLeague ? 'Delete active tournament game?' : 'Delete game',
+      message: `${warning}Delete "${game.home_team_name} vs ${game.away_team_name}"? This action cannot be undone.`,
+      confirmText: 'Delete Game',
       tone: 'danger',
       icon: 'ti-trash',
       onConfirm: async () => {
         try {
-          await axios.delete(`/api/admin/games/${game.game_id}`)
+          await axios.delete(`/api/admin/games/${game.game_id}`, {
+            data: { confirm_active_game_delete: true }
+          })
           setUpcomingGames((prev) => prev.filter((item) => item.game_id !== game.game_id))
           setConfirmState(null)
         } catch (err) {

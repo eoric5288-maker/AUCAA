@@ -1,0 +1,500 @@
+.live-scoreboard {
+  width: 100%;
+  min-width: 0;
+  max-width: 1800px;
+  margin: 0 auto;
+  padding: 24px clamp(12px, 3vw, 48px);
+}
+
+.live-scoreboard--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 998;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  margin: 0;
+  padding: 16px clamp(12px, 2vw, 32px);
+  overflow: hidden;
+  background: var(--bg-deep);
+}
+
+.live-scoreboard-game-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.live-scoreboard-game-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.live-scoreboard-expand-button {
+  padding: 9px 14px;
+  border: 1px solid var(--border-md);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.live-scoreboard-expand-button:hover {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+
+.live-scoreboard-teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+
+.live-team-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--team-accent);
+  border-radius: 10px;
+  background: var(--team-tint);
+}
+
+.live-team-content {
+  min-width: 0;
+  padding: 12px;
+}
+
+.live-scoreboard--expanded .live-scoreboard-teams {
+  flex: 1;
+  min-height: 0;
+}
+
+.live-scoreboard--expanded .live-scoreboard-teams > div {
+  min-width: 0;
+  min-height: 0;
+}
+
+.live-scoreboard--expanded .live-team-panel {
+  height: 100%;
+  min-height: 0;
+  margin-bottom: 0;
+}
+
+.live-scoreboard--expanded .live-team-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.live-scoreboard--expanded .live-team-content > input {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.live-scoreboard--expanded > p {
+  display: none;
+}
+
+.live-scoreboard--expanded .live-scoreboard-game-header {
+  margin-bottom: 8px !important;
+  padding: 8px !important;
+}
+
+.live-scoreboard--expanded .live-scoreboard-game-score-row {
+  margin-bottom: 8px !important;
+}
+
+.live-scoreboard--expanded .live-scoreboard-game-score {
+  font-size: 36px !important;
+}
+
+.live-scoreboard--expanded .live-team-heading {
+  padding: 6px 10px !important;
+}
+
+.live-scoreboard--expanded .live-team-content {
+  padding: 6px;
+}
+
+.live-scoreboard--expanded .live-team-content > input {
+  margin-bottom: 6px !important;
+  padding: 5px 8px !important;
+}
+
+.live-player-card {
+  min-width: 0;
+  margin-top: 6px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-left: 4px solid;
+  border-radius: 8px;
+  background: rgba(15, 17, 23, 0.32);
+}
+
+.live-player-card-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 56px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.live-player-details {
+  min-width: 0;
+}
+
+.live-player-name {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.live-player-name:hover {
+  color: var(--orange);
+}
+
+.live-player-record {
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.live-player-record:hover {
+  background: rgba(249, 115, 22, 0.12);
+  color: var(--orange);
+}
+
+.live-player-position,
+.live-player-appearance > span,
+.live-player-points > span {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.live-player-appearance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-player-points {
+  display: grid;
+  justify-items: center;
+}
+
+.live-player-points .live-player-record {
+  color: var(--orange);
+  font-size: 16px;
+}
+
+.live-player-error {
+  margin-top: 4px;
+  color: #ef4444;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.live-player-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.live-player-stat {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  justify-items: center;
+  gap: 3px;
+  padding: 5px 3px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.live-player-stat > span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.live-player-stat-total > .live-player-record {
+  padding: 4px 0;
+  color: var(--text);
+}
+
+.live-shot-control,
+.live-stat-control {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+
+.live-shot-control > .live-player-record,
+.live-stat-control > .live-player-record {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.live-shot-actions {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+}
+
+.live-shot-action-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.live-adjust-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+
+.live-adjust-buttons button {
+  min-width: 22px !important;
+  padding: 4px 6px !important;
+  font-size: 10px !important;
+  line-height: 1 !important;
+}
+
+.live-scoreboard-empty {
+  padding: 20px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .live-player-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .live-scoreboard:not(.live-scoreboard--expanded) .live-scoreboard-teams {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .live-scoreboard {
+    padding: 16px 12px;
+  }
+
+  .live-player-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .live-scoreboard--expanded {
+    display: block;
+    overflow: auto;
+  }
+
+  .live-scoreboard--expanded .live-scoreboard-teams {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .live-scoreboard--expanded .live-team-panel {
+    height: auto;
+  }
+
+  .live-scoreboard--expanded .live-team-content {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 520px) {
+  .live-scoreboard--expanded {
+    padding: 12px 10px;
+  }
+
+  .live-scoreboard-game-actions {
+    align-items: stretch;
+  }
+
+  .live-scoreboard-game-controls {
+    justify-content: flex-start;
+  }
+
+  .live-player-card-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .live-player-points {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+
+  .live-player-appearance {
+    grid-column: 1 / -1;
+  }
+
+  .live-player-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .live-scoreboard--expanded .live-player-card {
+    display: grid;
+    grid-template-columns:
+      minmax(84px, 1.7fr)
+      64px
+      32px
+      repeat(3, minmax(54px, 1.25fr))
+      repeat(8, minmax(34px, 0.8fr));
+    align-items: stretch;
+    gap: 2px;
+    margin-top: 4px;
+    padding: 3px;
+  }
+
+  .live-scoreboard--expanded .live-player-card-header,
+  .live-scoreboard--expanded .live-player-stats-grid {
+    display: contents;
+  }
+
+  .live-scoreboard--expanded .live-player-details,
+  .live-scoreboard--expanded .live-player-appearance,
+  .live-scoreboard--expanded .live-player-points,
+  .live-scoreboard--expanded .live-player-stat {
+    align-self: stretch;
+    justify-self: stretch;
+    align-content: center;
+    min-width: 0;
+    padding: 2px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.035);
+  }
+
+  .live-scoreboard--expanded .live-player-name {
+    font-size: 10px;
+    line-height: 1.15;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .live-scoreboard--expanded .live-player-position {
+    display: none;
+  }
+
+  .live-scoreboard--expanded .live-player-appearance {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+  }
+
+  .live-scoreboard--expanded .live-player-appearance button,
+  .live-scoreboard--expanded .live-adjust-buttons button {
+    width: 14px;
+    min-width: 14px !important;
+    padding: 1px !important;
+    font-size: 8px !important;
+  }
+
+  .live-scoreboard--expanded .live-player-points {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+  }
+
+  .live-scoreboard--expanded .live-player-points .live-player-record,
+  .live-scoreboard--expanded .live-player-stat > span,
+  .live-scoreboard--expanded .live-player-appearance > span {
+    font-size: 8px;
+    line-height: 1;
+  }
+
+  .live-scoreboard--expanded .live-player-stat {
+    gap: 2px;
+  }
+
+  .live-scoreboard--expanded .live-shot-control,
+  .live-scoreboard--expanded .live-stat-control {
+    gap: 2px;
+  }
+
+  .live-scoreboard--expanded .live-shot-control > .live-player-record,
+  .live-scoreboard--expanded .live-stat-control > .live-player-record {
+    font-size: 9px;
+    line-height: 1;
+  }
+
+  .live-scoreboard--expanded .live-shot-action-row {
+    grid-template-columns: 19px minmax(0, 1fr);
+    gap: 1px;
+    font-size: 8px;
+  }
+
+  .live-scoreboard--expanded .live-adjust-buttons {
+    gap: 1px;
+  }
+}
+
+@media (min-width: 1200px) and (max-width: 1379px) {
+  .live-scoreboard--expanded .live-player-card {
+    grid-template-columns:
+      minmax(72px, 1.3fr)
+      26px
+      28px
+      repeat(3, minmax(48px, 1.1fr))
+      repeat(8, minmax(30px, 0.8fr));
+    gap: 1px;
+  }
+
+  .live-scoreboard--expanded .live-player-appearance button,
+  .live-scoreboard--expanded .live-adjust-buttons button {
+    width: 13px;
+    min-width: 13px !important;
+    padding: 1px !important;
+    font-size: 7px !important;
+  }
+
+  .live-scoreboard--expanded .live-shot-action-row {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+}

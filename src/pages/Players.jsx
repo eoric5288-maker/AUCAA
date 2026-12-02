@@ -2,11 +2,14 @@ import { useState, useEffect } from 'react'
 import axios from 'axios'
 import { useAuth } from '../context/AuthContext'
 import ConfirmModal from '../components/ConfirmModal'
+import { playerStatDescriptions } from '../utils/statDescriptions'
 
 const resolveUploadPath = (p) => {
   if (!p) return null
   return p.startsWith('/uploads/') ? p : `/uploads/${p}`
 }
+
+const playerStatHeaders = ['GP', 'PTS', 'FGM', 'FGA', 'FG%', '3PM', '3PA', '3P%', 'FTM', 'FTA', 'FT%', 'OREB', 'DREB', 'REB', 'AST', 'TOV', 'STL', 'BLK', 'PF', 'DD2', 'TD3']
 
 // ── Player Profile Modal ──────────────────────────────────────
 function PlayerProfile({ player, onClose }) {
@@ -248,8 +251,9 @@ function PlayerProfile({ player, onClose }) {
               ].map((s, i) => (
                 <div key={s.label} style={{
                   flex: 1, textAlign: 'center', padding: '12px 8px',
-                  borderRight: i < 5 ? '1px solid rgba(255,255,255,0.06)' : 'none'
-                }}>
+                  borderRight: i < 5 ? '1px solid rgba(255,255,255,0.06)' : 'none',
+                  cursor: 'help',
+                }} title={playerStatDescriptions[s.label]}>
                   <div style={{ fontSize: 20, fontWeight: 800, color: s.color, lineHeight: 1 }}>{s.value}</div>
                   <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 3, fontWeight: 600 }}>{s.label}</div>
                 </div>
@@ -319,21 +323,20 @@ function PlayerProfile({ player, onClose }) {
               {!loading && stats && (
                 <>
                   <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 12 }}>
-                    Career Stats — Per Game
+                    Traditional Splits — Per Game
                   </div>
                   <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid var(--border)' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <table style={{ width: '100%', minWidth: 1320, borderCollapse: 'collapse' }}>
                       <thead style={{ background: 'var(--bg-panel)' }}>
                         <tr>
-                          {['GP','PTS','REB','AST','STL','BLK','FOULS','TO','FG%','FT%'].map((h, i) => (
+                          {playerStatHeaders.map((h, i) => (
                             <th key={h} style={{
-                              padding: '10px 12px', fontSize: 10, fontWeight: 700,
-                              color: ['PTS','REB','AST','STL','BLK'].includes(h)
-                                ? ['var(--orange)','#38bdf8','#4ade80','#f472b6','#a78bfa'][['PTS','REB','AST','STL','BLK'].indexOf(h)]
-                                : 'var(--text-muted)',
+                              padding: '10px 9px', fontSize: 10, fontWeight: 700,
+                              color: h === 'PTS' ? 'var(--orange)' : h === '3P%' ? '#fbbf24' : 'var(--text-muted)',
                               textTransform: 'uppercase', letterSpacing: '0.6px',
-                              textAlign: 'center', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap'
-                            }}>{h}</th>
+                              textAlign: 'center', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap',
+                              cursor: 'help',
+                            }} title={playerStatDescriptions[h]}>{h}</th>
                           ))}
                         </tr>
                       </thead>
@@ -342,19 +345,31 @@ function PlayerProfile({ player, onClose }) {
                           {[
                             stats.games_played ?? 0,
                             stats.ppg ?? '0.0',
+                            stats.fgm ?? '0.0',
+                            stats.fga ?? '0.0',
+                            `${stats.fg_pct ?? 0}%`,
+                            stats.three_pm ?? '0.0',
+                            stats.three_pa ?? '0.0',
+                            `${stats.three_pct ?? 0}%`,
+                            stats.ftm ?? '0.0',
+                            stats.fta ?? '0.0',
+                            `${stats.ft_pct ?? 0}%`,
+                            stats.oreb ?? '0.0',
+                            stats.dreb ?? '0.0',
                             stats.rpg ?? '0.0',
                             stats.apg ?? '0.0',
+                            stats.topg ?? '0.0',
                             stats.spg ?? '0.0',
                             stats.bpg ?? '0.0',
-                            stats.total_fouls ?? 0,
-                            stats.total_turnovers ?? 0,
-                            stats.fg_pct ? `${stats.fg_pct}%` : '0%',
-                            stats.ft_pct ? `${stats.ft_pct}%` : '0%',
+                            stats.fpg ?? '0.0',
+                            stats.double_doubles ?? 0,
+                            stats.triple_doubles ?? 0,
                           ].map((val, i) => (
                             <td key={i} style={{
-                              padding: '12px', textAlign: 'center', fontSize: 14, fontWeight: 700,
-                              color: i===1?'var(--orange)':i===2?'#38bdf8':i===3?'#4ade80':i===4?'#f472b6':i===5?'#a78bfa':'var(--text)'
-                            }}>{val}</td>
+                              padding: '12px 9px', textAlign: 'center', fontSize: 13, fontWeight: 700,
+                              color: i === 1 ? 'var(--orange)' : 'var(--text)', whiteSpace: 'nowrap',
+                              cursor: 'help',
+                            }} title={playerStatDescriptions[playerStatHeaders[i]]}>{val}</td>
                           ))}
                         </tr>
                       </tbody>
@@ -362,6 +377,9 @@ function PlayerProfile({ player, onClose }) {
                   </div>
 
                   {/* Career totals */}
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
+                    Minutes, plus/minus, and fantasy points are not shown because this system does not track on-court time or use a fantasy scoring formula.
+                  </div>
                   <div style={{ marginTop: 20 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 12 }}>Career Totals</div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>

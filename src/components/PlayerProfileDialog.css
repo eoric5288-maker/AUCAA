@@ -1,0 +1,329 @@
+.player-profile-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.player-profile-dialog {
+  width: min(1180px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+}
+
+.player-profile-hero {
+  position: relative;
+  padding: 24px 26px 18px;
+  background: linear-gradient(135deg, #1a0a00 0%, #2d1200 50%, #1e2330 100%);
+}
+
+.player-profile-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-md);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.player-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-right: 36px;
+}
+
+.player-profile-avatar {
+  display: flex;
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 2px solid var(--orange);
+  border-radius: 12px;
+  background: var(--orange-glow);
+  color: var(--orange);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.player-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-profile-heading {
+  min-width: 0;
+}
+
+.player-profile-heading > div {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.player-profile-heading h2 {
+  color: var(--text);
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 800;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.player-profile-quick-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-top: 18px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.player-profile-quick-stats > div {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.player-profile-quick-stats > div[title],
+.player-profile-current-game > div[title],
+.player-profile-table th[title],
+.player-profile-table td[title] {
+  cursor: help;
+}
+
+.player-profile-quick-stats > div:last-child {
+  border-right: 0;
+}
+
+.player-profile-quick-stats strong {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.player-profile-quick-stats span,
+.player-profile-current-game span,
+.player-profile-career-totals span {
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.player-profile-body {
+  padding: 0 24px 24px;
+}
+
+.player-profile-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.player-profile-tabs button {
+  padding: 10px 16px;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.player-profile-tabs button.active {
+  border-bottom-color: var(--orange);
+  color: var(--orange);
+}
+
+.player-profile-stats h3 {
+  margin: 14px 0 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.player-profile-current-game {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.player-profile-current-game > div,
+.player-profile-career-totals > div,
+.player-profile-bio > div {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.player-profile-current-game span,
+.player-profile-bio span {
+  font-size: 9px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.player-profile-current-game strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.player-profile-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.player-profile-table {
+  width: 100%;
+  min-width: 1320px;
+  border-collapse: collapse;
+}
+
+.player-profile-table thead {
+  background: var(--bg-panel);
+}
+
+.player-profile-table th {
+  padding: 9px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-align: center;
+}
+
+.player-profile-table th:nth-child(2),
+.player-profile-table td:nth-child(2) {
+  color: var(--orange);
+}
+
+.player-profile-table td {
+  padding: 10px 9px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.player-profile-note {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.player-profile-career-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.player-profile-career-totals > div {
+  justify-items: center;
+  text-align: center;
+}
+
+.player-profile-career-totals strong {
+  font-size: 18px;
+}
+
+.player-profile-message {
+  padding: 20px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.player-profile-message.error {
+  color: #ef4444;
+}
+
+.player-profile-bio {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.player-profile-bio > div {
+  padding: 12px;
+}
+
+.player-profile-bio span {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.player-profile-bio strong {
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 650px) {
+  .player-profile-dialog-backdrop {
+    padding: 8px;
+  }
+
+  .player-profile-hero {
+    padding: 18px 14px 14px;
+  }
+
+  .player-profile-body {
+    padding: 0 14px 16px;
+  }
+
+  .player-profile-avatar {
+    width: 56px;
+    height: 56px;
+    flex-basis: 56px;
+    font-size: 19px;
+  }
+
+  .player-profile-quick-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .player-profile-quick-stats > div:nth-child(3) {
+    border-right: 0;
+  }
+
+  .player-profile-current-game {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .player-profile-career-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .player-profile-bio {
+    grid-template-columns: 1fr;
+  }
+}

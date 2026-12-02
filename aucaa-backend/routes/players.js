@@ -1,6 +1,7 @@
 const router = require('express').Router()
 const db = require('../config/db')
 const { authMiddleware, adminOnly } = require('../middleware/auth')
+const { findActiveLeagueForTeams } = require('../services/teamRosterRules')
 
 // GET /api/players/leaders/:leagueId — top players by stat category
 // IMPORTANT: This must come BEFORE /:playerId routes to match correctly
@@ -67,15 +68,70 @@ router.get('/:playerId/stats', async (req, res) => {
   try {
     const [rows] = await db.query(`
       SELECT
-        ROUND(AVG(points), 1) AS ppg,
-        ROUND(AVG(rebounds), 1) AS rpg,
-        ROUND(AVG(assists), 1) AS apg,
-        ROUND(AVG(steals), 1) AS spg,
-        ROUND(AVG(blocks), 1) AS bpg,
-        ROUND(AVG(fouls), 1) AS fpg,
-        ROUND(SUM(CASE WHEN points > 0 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 1) AS fg_pct
-      FROM player_stats
-      WHERE player_id = ?
+        COALESCE(SUM(played), 0) AS games_played,
+        COALESCE(ROUND(AVG(points), 1), 0) AS ppg,
+        COALESCE(ROUND(AVG(field_goals_made), 1), 0) AS fgm,
+        COALESCE(ROUND(AVG(field_goals_attempted), 1), 0) AS fga,
+        COALESCE(ROUND(100 * SUM(field_goals_made) / NULLIF(SUM(field_goals_attempted), 0), 1), 0) AS fg_pct,
+        COALESCE(ROUND(AVG(three_pointers_made), 1), 0) AS three_pm,
+        COALESCE(ROUND(AVG(three_pointers_attempted), 1), 0) AS three_pa,
+        COALESCE(ROUND(100 * SUM(three_pointers_made) / NULLIF(SUM(three_pointers_attempted), 0), 1), 0) AS three_pct,
+        COALESCE(ROUND(AVG(free_throws_made), 1), 0) AS ftm,
+        COALESCE(ROUND(AVG(free_throws_attempted), 1), 0) AS fta,
+        COALESCE(ROUND(100 * SUM(free_throws_made) / NULLIF(SUM(free_throws_attempted), 0), 1), 0) AS ft_pct,
+        COALESCE(ROUND(AVG(offensive_rebounds), 1), 0) AS oreb,
+        COALESCE(ROUND(AVG(defensive_rebounds), 1), 0) AS dreb,
+        COALESCE(ROUND(AVG(rebounds), 1), 0) AS rpg,
+        COALESCE(ROUND(AVG(assists), 1), 0) AS apg,
+        COALESCE(ROUND(AVG(turnovers), 1), 0) AS topg,
+        COALESCE(ROUND(AVG(steals), 1), 0) AS spg,
+        COALESCE(ROUND(AVG(blocks), 1), 0) AS bpg,
+        COALESCE(ROUND(AVG(fouls), 1), 0) AS fpg,
+        COALESCE(SUM(double_double), 0) AS double_doubles,
+        COALESCE(SUM(triple_double), 0) AS triple_doubles,
+        COALESCE(SUM(points), 0) AS total_points,
+        COALESCE(SUM(rebounds), 0) AS total_rebounds,
+        COALESCE(SUM(assists), 0) AS total_assists,
+        COALESCE(SUM(steals), 0) AS total_steals,
+        COALESCE(SUM(blocks), 0) AS total_blocks,
+        COALESCE(SUM(fouls), 0) AS total_fouls,
+        COALESCE(SUM(turnovers), 0) AS total_turnovers
+      FROM (
+        SELECT
+          ps.game_id,
+          MAX(COALESCE(ps.played, 0)) AS played,
+          SUM(COALESCE(ps.points, 0)) AS points,
+          SUM(COALESCE(ps.field_goals_made, 0)) AS field_goals_made,
+          SUM(COALESCE(ps.field_goals_attempted, 0)) AS field_goals_attempted,
+          SUM(COALESCE(ps.three_pointers_made, 0)) AS three_pointers_made,
+          SUM(COALESCE(ps.three_pointers_attempted, 0)) AS three_pointers_attempted,
+          SUM(COALESCE(ps.free_throws_made, 0)) AS free_throws_made,
+          SUM(COALESCE(ps.free_throws_attempted, 0)) AS free_throws_attempted,
+          SUM(COALESCE(ps.offensive_rebounds, 0)) AS offensive_rebounds,
+          SUM(COALESCE(ps.defensive_rebounds, 0)) AS defensive_rebounds,
+          SUM(COALESCE(ps.rebounds, 0)) AS rebounds,
+          SUM(COALESCE(ps.assists, 0)) AS assists,
+          SUM(COALESCE(ps.turnovers, 0)) AS turnovers,
+          SUM(COALESCE(ps.steals, 0)) AS steals,
+          SUM(COALESCE(ps.blocks, 0)) AS blocks,
+          SUM(COALESCE(ps.fouls, 0)) AS fouls,
+          ((SUM(COALESCE(ps.points, 0)) >= 10) +
+           (SUM(COALESCE(ps.rebounds, 0)) >= 10) +
+           (SUM(COALESCE(ps.assists, 0)) >= 10) +
+           (SUM(COALESCE(ps.steals, 0)) >= 10) +
+           (SUM(COALESCE(ps.blocks, 0)) >= 10) >= 2) AS double_double,
+          ((SUM(COALESCE(ps.points, 0)) >= 10) +
+           (SUM(COALESCE(ps.rebounds, 0)) >= 10) +
+           (SUM(COALESCE(ps.assists, 0)) >= 10) +
+           (SUM(COALESCE(ps.steals, 0)) >= 10) +
+           (SUM(COALESCE(ps.blocks, 0)) >= 10) >= 3) AS triple_double
+        FROM player_stats ps
+        JOIN games g ON g.game_id = ps.game_id
+        LEFT JOIN game_cancellation_records cancellation ON cancellation.game_id = g.game_id
+        WHERE ps.player_id = ?
+          AND (g.status = 'completed' OR (g.status = 'canceled' AND cancellation.confirmed_at IS NOT NULL))
+        GROUP BY ps.game_id
+      ) game_stats
     `, [req.params.playerId])
     res.json(rows.length > 0 ? rows[0] : {})
   } catch (err) {
@@ -125,6 +181,11 @@ router.post('/', authMiddleware, adminOnly, async (req, res) => {
   const { name, team_id, jersey_number, position } = req.body
   if (!name || !team_id) return res.status(400).json({ message: 'Name and team are required.' })
   try {
+    const activeLeague = await findActiveLeagueForTeams(db, [team_id])
+    if (activeLeague) {
+      return res.status(409).json({ message: 'Players cannot be added to a team after its league becomes active.' })
+    }
+
     const [result] = await db.query(
       'INSERT INTO players (name, team_id, jersey_number, position, verification_status) VALUES (?, ?, ?, ?, ?)',
       [name, team_id, jersey_number, position, 'verified']
